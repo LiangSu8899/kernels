@@ -7,6 +7,7 @@
 
 final: prev:
 {
+  # Local packages/hooks.
   kernel-builder = final.callPackage ./pkgs/kernel-builder { inherit builderProvenance; };
 
   cmakeNvccThreadsHook = final.callPackage ./pkgs/cmake-nvcc-threads-hook { };
@@ -44,6 +45,17 @@ final: prev:
     }
   );
 
+  # nixpkgs overrides
+  ucc = prev.ucc.overrideAttrs (
+    _: prevAttrs: {
+      # Concurrent build flags do not seem to get passed through? So instead, let's
+      # add parallelism to building CUDA files.
+      preConfigure = prevAttrs.preConfigure + ''
+        export NVCC_CFLAGS="--threads $NIX_BUILD_CORES"
+      '';
+    }
+  );
+
   ucx = prev.ucx.overrideAttrs (
     _: prevAttrs: {
       buildInputs = prevAttrs.buildInputs ++ [ final.cudaPackages.cuda_nvcc ];
@@ -62,15 +74,11 @@ final: prev:
       in
       {
         inherit (triton)
-          triton_3_5_0
-          triton_3_6_0
           triton_3_7_0
           triton_3_7_1
           ;
-        inherit (triton-rocm) triton-rocm_3_6_0 triton-rocm_3_7_0;
+        inherit (triton-rocm) triton-rocm_3_7_0;
         inherit (triton-xpu)
-          triton-xpu_3_6_0
-          triton-xpu_3_7_0
           triton-xpu_3_7_1
           triton-xpu_3_7_2
           ;
@@ -135,6 +143,16 @@ final: prev:
           };
         });
 
+        helion = python-super.helion.overrideAttrs (
+          _: prevAttrs: {
+            # nixpkgs marks Helion as broken without CUDA, but it also
+            # supports ROCm and XPU through Triton.
+            meta = prevAttrs.meta // {
+              broken = false;
+            };
+          }
+        );
+
         jax = python-super.jax.overrideAttrs (
           _: prevAttrs: {
             dontUsePytestCheck = true;
@@ -172,22 +190,13 @@ final: prev:
           }
         );
 
-        # Remove once sglang moves to a newer Torch version.
-        torch-bin_2_9 = mkTorch {
-          version = "2.9";
-          triton-cuda = triton_3_5_0;
-          triton-rocm = null;
-          triton-xpu = null;
-          # Not supported anymore.
-          xpuPackages = null;
-        };
-
+        # Maintain a minimal version for TPU support.
         torch-bin_2_11 = mkTorch {
           version = "2.11";
-          triton-cuda = triton_3_6_0;
-          triton-rocm = triton-rocm_3_6_0;
-          triton-xpu = triton-xpu_3_7_0;
-          xpuPackages = final.xpuPackages_2025_3_2;
+          triton-cuda = null;
+          triton-rocm = null;
+          triton-xpu = null;
+          xpuPackages = null;
         };
 
         torch-bin_2_12 = mkTorch {
@@ -252,7 +261,6 @@ final: prev:
     flattenVersion = prev.lib.strings.replaceStrings [ "." ] [ "_" ];
     readPackageMetadata = path: (builtins.fromJSON (builtins.readFile path));
     versions = [
-      "7.0.2"
       "7.1.1"
       "7.2.1"
     ];
@@ -272,7 +280,6 @@ final: prev:
     flattenVersion = prev.lib.strings.replaceStrings [ "." ] [ "_" ];
     readPackageMetadata = path: (builtins.fromJSON (builtins.readFile path));
     xpuVersions = [
-      "2025.3.1"
       "2025.3.2"
       "2026.0.0"
     ];
